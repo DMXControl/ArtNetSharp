@@ -921,16 +921,16 @@ public abstract class AbstractInstance : IInstance
     }
     #endregion
 
-    private async Task sendArtTodRequest(IPv4Address ipAddress, PortAddress portAddress)
+    private async Task sendArtTodRequest(IPv4Address ipAddress, Net net, Address[] addresses)
     {
 
-        ArtTodRequest artTodRequest = new ArtTodRequest(portAddress);
+        ArtTodRequest artTodRequest = new ArtTodRequest(net, addresses);
         await TrySendPacket(artTodRequest, ipAddress);
     }
-    private async Task sendArtTodRequestBroadcast(PortAddress portAddress)
+    private async Task sendArtTodRequestBroadcast(Net net, Address[] addresses)
     {
 
-        using ArtTodRequest artTodRequest = new ArtTodRequest(portAddress);
+        using ArtTodRequest artTodRequest = new ArtTodRequest(net, addresses);
         await TrySendBroadcastPacket(artTodRequest);
     }
     private async Task sendArtTodControl(IPv4Address ipAddress, PortAddress portAddress, EArtTodControlCommand command)
@@ -1954,39 +1954,45 @@ public abstract class AbstractInstance : IInstance
 
         List<Task> tasks = new List<Task>();
         // Several remote ports can share IP and output Port-Address (e.g. LumiNode12: process blocks 13-16 report
-        // Universe 0 like output 1): one ArtTodRequest / AtcFlush per IP and Port-Address (broadcast: per Port-Address).
-        var sent = new HashSet<(IPv4Address, PortAddress)>();
-        foreach (var port in ports)
+        // Universe 0 like output 1): each IP and Port-Address once (broadcast: each Port-Address once).
+        var targets = ports
+            .Where(port => port.IsRDMCapable)
+            .Select(port => (Ip: broadcast ? default : port.IpAddress, PortAddress: port.OutputPortAddress.Value))
+            .Distinct()
+            .ToList();
+
+        if (flush)
         {
-            if (!port.IsRDMCapable)
-                continue;
-            if (!sent.Add((broadcast ? default : port.IpAddress, port.OutputPortAddress.Value)))
-                continue;
-
-            if (flush)
-                holdTodAfterFlush(port.OutputPortAddress.Value); // before sending: the empty ToD may arrive at once
-
-            tasks.Add(Task.Run(async () =>
+            // ArtTodControl names one Port-Address: one AtcFlush each
+            foreach (var target in targets)
             {
-                if (broadcast)
+                holdTodAfterFlush(target.PortAddress); // before sending: the empty ToD may arrive at once
+                tasks.Add(broadcast
+                    ? sendArtTodControlBroadcast(target.PortAddress, EArtTodControlCommand.AtcFlush)
+                    : sendArtTodControl(target.Ip, target.PortAddress, EArtTodControlCommand.AtcFlush));
+            }
+        }
+        else
+        {
+            // ArtTodRequest names up to 32 Addresses of one Net: one request per IP (or broadcast) and Net, not one per Port-Address
+            // (a node with 13 ports got 13 requests every round of the discovery)
+            foreach (var group in targets.GroupBy(t => (t.Ip, Net: t.PortAddress.Net)))
+            {
+                var addresses = group.Select(t => t.PortAddress.Address).Distinct().ToArray();
+                for (int i = 0; i < addresses.Length; i += MaxTodRequestAddresses)
                 {
-                    if (flush)
-                        await sendArtTodControlBroadcast(port.OutputPortAddress.Value, EArtTodControlCommand.AtcFlush);
-                    else
-                        await sendArtTodRequestBroadcast(port.OutputPortAddress.Value);
+                    var chunk = addresses.Skip(i).Take(MaxTodRequestAddresses).ToArray();
+                    tasks.Add(broadcast
+                        ? sendArtTodRequestBroadcast(group.Key.Net, chunk)
+                        : sendArtTodRequest(group.Key.Ip, group.Key.Net, chunk));
                 }
-                else
-                {
-                    if (flush)
-                        await sendArtTodControl(port.IpAddress, port.OutputPortAddress.Value, EArtTodControlCommand.AtcFlush);
-                    else
-                        await sendArtTodRequest(port.IpAddress, port.OutputPortAddress.Value);
-                }
-            }));
+            }
         }
 
         await Task.WhenAll(tasks);
     }
+    /// <summary>The Addresses an ArtTodRequest can name (Art-Net 4: Address[32]).</summary>
+    private const int MaxTodRequestAddresses = 32;
 
     protected virtual async Task PerformRDMDiscoverOnOutput(PortConfig portConfig) => await Task.Delay(500);
 
