@@ -533,6 +533,10 @@ public abstract class AbstractInstance : IInstance
                     Events.Post(() => DiagnosticsReceived?.InvokeFailSafe(this, new DiagnosticsReceivedEventArgs(artDiagData, sourceIp)));
                     break;
 
+                case ArtFirmwareReply artFirmwareReply:
+                    Events.Post(() => FirmwareReplyReceived?.InvokeFailSafe(this, new FirmwareReplyReceivedEventArgs(artFirmwareReply, sourceIp)));
+                    break;
+
                 default:
                     OnPacketReceived(packet, localIp, sourceIp);
                     break;
@@ -1030,6 +1034,22 @@ public abstract class AbstractInstance : IInstance
     public GatewayRDMFiFoQueue GetGatewayRdmQueue(IPv4Address ip)
         => artRDMgatewayQueues.TryGetValue(ip, out var queue) ? queue : null;
     public async Task SendArtNzs(ArtNzs artNzs, IPv4Address ip) => await TrySendPacket(artNzs, ip);
+
+    #region Firmware upload
+    /// <summary>Raised for every ArtFirmwareReply received (the acknowledgement of an ArtFirmwareMaster).</summary>
+    public event EventHandler<FirmwareReplyReceivedEventArgs> FirmwareReplyReceived;
+
+    /// <summary>
+    /// Sends one block of a firmware upload to a node. Spec: always unicast to the node's IP, never broadcast; the node acknowledges
+    /// every block with an ArtFirmwareReply (<see cref="FirmwareReplyReceived"/>).
+    /// </summary>
+    public async Task SendArtFirmwareMaster(ArtFirmwareMaster artFirmwareMaster, IPv4Address ipAddress)
+    {
+        if (artFirmwareMaster == null)
+            throw new ArgumentNullException(nameof(artFirmwareMaster));
+        await TrySendPacket(artFirmwareMaster, ipAddress);
+    }
+    #endregion
 
     #region Send ArtAddress
     public async Task SendArtAddress(ArtAddress artAddress, IPv4Address ipAddress) => await sendArtAddress(artAddress, ipAddress);

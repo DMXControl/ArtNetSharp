@@ -170,6 +170,13 @@ namespace ArtNetSharp
                         case EOpCodes.OpDiagData:
                             packet = new ArtDiagData(data);
                             break;
+
+                        case EOpCodes.OpFirmwareMaster:
+                            packet = new ArtFirmwareMaster(data);
+                            break;
+                        case EOpCodes.OpFirmwareReply:
+                            packet = new ArtFirmwareReply(data);
+                            break;
                     }
                 }
             }

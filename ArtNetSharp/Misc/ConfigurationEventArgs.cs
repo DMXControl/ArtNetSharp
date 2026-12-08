@@ -57,6 +57,19 @@ namespace ArtNetSharp.Misc
         }
     }
 
+    /// <summary>An ArtFirmwareReply received from a node, the acknowledgement of an ArtFirmwareMaster.</summary>
+    public class FirmwareReplyReceivedEventArgs : EventArgs
+    {
+        public readonly ArtFirmwareReply Reply;
+        public readonly IPv4Address Source;
+
+        public FirmwareReplyReceivedEventArgs(ArtFirmwareReply reply, IPv4Address source)
+        {
+            Reply = reply;
+            Source = source;
+        }
+    }
+
     /// <summary>
     /// An ArtIpProg was received (remote reprogramming of the IP settings). The library cannot change the network
     /// configuration of the host. An application that can (e.g. an embedded device) applies the request and fills in
