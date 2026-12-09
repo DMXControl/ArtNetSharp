@@ -377,6 +377,11 @@ public abstract class AbstractInstance : IInstance
     public IReadOnlyCollection<RemoteClientPort> RemoteClientsPorts => remoteClients?.Where(rc => rc.Value?.Ports != null).ToList().SelectMany(rc => rc.Value.Ports).ToList().AsReadOnly();
 
     public event EventHandler<PortAddress> DMXReceived;
+    /// <summary>
+    /// Every ArtDmx received, also for Port-Addresses this instance has no output port for (e.g. to monitor the universes of the
+    /// network). Raised for every packet, outside the receive loop: the handler should be quick.
+    /// </summary>
+    public event EventHandler<ArtDMXReceivedEventArgs> ArtDMXReceived;
     public event EventHandler SyncReceived;
     public event EventHandler<RemoteClient> RemoteClientDiscovered;
     public event EventHandler<RemoteClient> RemoteClientTimedOut;
@@ -1147,6 +1152,14 @@ public abstract class AbstractInstance : IInstance
     {
         if (IsDisposing || IsDisposed || IsDeactivated)
             return;
+
+        if (ArtDMXReceived != null)
+        {
+            // a copy: the packet is disposed after it was processed
+            var args = new ArtDMXReceivedEventArgs(new PortAddress(artDMX.Net, artDMX.Address), sourceIp, artDMX.Physical, artDMX.Sequence,
+                artDMX.Data?.ToArray() ?? Array.Empty<byte>());
+            Events.Post(() => ArtDMXReceived?.InvokeFailSafe(this, args));
+        }
 
         var port = portConfigs.FirstOrDefault(p => p.Type.HasFlag(EPortType.OutputFromArtNet) && p.Universe == artDMX.Address.Universe && p.Subnet == artDMX.Address.Subnet && p.Net == artDMX.Net);
         if (port == null)
