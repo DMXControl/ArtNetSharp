@@ -7,6 +7,16 @@
         public override sealed EOpCodes OpCode => EOpCodes.OpPoll;
         protected override sealed ushort PacketMinLength => 12;
         protected override sealed ushort PacketMaxLength => 22;
+        protected override sealed ushort PacketBuildLength => IsArtNet3 ? ArtNet3Length : PacketMaxLength;
+
+        /// <summary>The length of an ArtPoll of Art-Net 3: up to the DiagPriority.</summary>
+        public const ushort ArtNet3Length = 14;
+
+        /// <summary>
+        /// An ArtPoll of Art-Net 3 length (<see cref="ArtNet3Length"/> bytes, no target Port-Addresses, ESTA and OEM code).
+        /// Some nodes of Art-Net 3 (e.g. Robe fixtures) answer only this one and ignore the longer ArtPoll of Art-Net 4.
+        /// </summary>
+        public readonly bool IsArtNet3;
 
         public readonly EArtPollFlags Flags;
         public readonly EPriorityCode Priority;
@@ -26,12 +36,15 @@
                        in PortAddress targetPortBottom = default,
                        in EArtPollFlags flags = EArtPollFlags.None,
                        in EPriorityCode priority = EPriorityCode.None,
-                       in ushort protocolVersion = Constants.PROTOCOL_VERSION) : base(protocolVersion)
+                       in ushort protocolVersion = Constants.PROTOCOL_VERSION,
+                       in bool artNet3 = false) : base(protocolVersion)
         {
+            IsArtNet3 = artNet3;
             OemCode = oemCode;
             ManufacturerCode = manufacturerCode;
-            TargetPortTop = targetPortTop;
-            TargetPortBottom = targetPortBottom;
+            // Art-Net 3 has no targeted mode: the target Port-Addresses are not in its packet
+            TargetPortTop = artNet3 ? default : targetPortTop;
+            TargetPortBottom = artNet3 ? default : targetPortBottom;
             if (TargetPortBottom != default || TargetPortTop != default)
                 Flags = flags | EArtPollFlags.EnableTargetedMode;
             else
@@ -40,6 +53,7 @@
         }
         public ArtPoll(in byte[] packet) : base(packet)
         {
+            IsArtNet3 = packet.Length <= ArtNet3Length;
             if (packet.Length >= 13)
                 Flags = (EArtPollFlags)packet[12];
             if (packet.Length >= 14)
@@ -59,6 +73,9 @@
             p[12] = (byte)Flags; // Flags
             p[13] = (byte)Priority; // Priority
 
+            if (IsArtNet3)
+                return;
+
             Tools.FromUShort(TargetPortTop, out p[15], out p[14]);// TargetPortTop
             Tools.FromUShort(TargetPortBottom, out p[17], out p[16]);// TargetPortBottom
 
@@ -75,7 +92,8 @@
                 && TargetPortTop == other.TargetPortTop
                 && TargetPortBottom == other.TargetPortBottom
                 && Flags == other.Flags
-                && Priority == other.Priority;
+                && Priority == other.Priority
+                && IsArtNet3 == other.IsArtNet3;
         }
 
         public override string ToString()

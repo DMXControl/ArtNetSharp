@@ -118,6 +118,12 @@ public abstract class AbstractInstance : IInstance
 
     private readonly ConcurrentDictionary<IPv4Address, GatewayRDMFiFoQueue> artRDMgatewayQueues = new();
 
+    /// <summary>Which node takes the RDM packet in ArtRdm with the start code (learned from its ArtRdm, see <see cref="RdmStartCodeFormats"/>).</summary>
+    private readonly RdmStartCodeFormats rdmStartCodeFormats = new();
+
+    /// <summary>Whether the node at <paramref name="ip"/> sends the RDM packet in ArtRdm with the start code; <c>null</c> while it sent no ArtRdm.</summary>
+    public bool? RdmWithStartCode(IPv4Address ip) => rdmStartCodeFormats.Known(ip);
+
     private readonly SemaphoreSlim pollReplyProcessSemaphoreSlim = new SemaphoreSlim(1);
 
     private readonly struct RDM_TransactionID : IEquatable<RDM_TransactionID>
@@ -588,6 +594,43 @@ public abstract class AbstractInstance : IInstance
         using ArtPoll artPoll = new ArtPoll(OEMProductCode, ESTAManufacturerCode, targetPortTop: targetPortTop, targetPortBottom: targetPortBottom, flags: flags, priority: priority);
         await TrySendBroadcastPacket(artPoll);
     }
+
+    /// <summary>Every how many rounds of polling the ArtPoll of Art-Net 3 goes to all (the first round too); in the others only to the known nodes of Art-Net 3.</summary>
+    internal const int ArtNet3PollBroadcastRounds = 4;
+    private int artNet3PollRound;
+
+    /// <summary>
+    /// The ArtPoll of Art-Net 3 length beside the one of Art-Net 4: some nodes of Art-Net 3 (e.g. Robe fixtures) ignore the longer
+    /// ArtPoll and would neither be found nor stay known. Broadcast every <see cref="ArtNet3PollBroadcastRounds"/> rounds to find
+    /// them, in between unicast to the known nodes with 8 bit Port-Addresses (no Art-Net 4) so they answer within the timeout.
+    /// </summary>
+    private async Task sendArtNet3Polls()
+    {
+        if (IsDisposing || IsDisposed || IsDeactivated)
+            return;
+        if (IsArtNet3PollBroadcastRound(Interlocked.Increment(ref artNet3PollRound)))
+        {
+            using ArtPoll artPoll = new ArtPoll(OEMProductCode, ESTAManufacturerCode, artNet3: true);
+            await TrySendBroadcastPacket(artPoll);
+            return;
+        }
+        foreach (var ip in ArtNet3Nodes(RemoteClients))
+        {
+            using ArtPoll artPoll = new ArtPoll(OEMProductCode, ESTAManufacturerCode, artNet3: true);
+            await TrySendPacket(artPoll, ip);
+        }
+    }
+
+    /// <summary>The rounds of polling (counted from 1) in which the ArtPoll of Art-Net 3 is broadcast: the first and every <see cref="ArtNet3PollBroadcastRounds"/>th after it.</summary>
+    internal static bool IsArtNet3PollBroadcastRound(int round) => round % ArtNet3PollBroadcastRounds == 1;
+
+    /// <summary>The nodes that get the ArtPoll of Art-Net 3 by unicast: those with 8 bit Port-Addresses (no Art-Net 4), each IP once.</summary>
+    internal static IReadOnlyList<IPv4Address> ArtNet3Nodes(IEnumerable<RemoteClient> clients)
+        => clients
+            .Where(c => c?.Root is { } root && root.Status.PortAddressBitResolution == NodeStatus.EPortAddressBitResolution._8Bit)
+            .Select(c => c.IpAddress)
+            .Distinct()
+            .ToList();
     private async Task sendArtPollReply(IPv4Address ownIp, IPv4Address destinationIp, ArtPoll artPoll = null)
     {
         if (IsDisposing || IsDisposed || IsDeactivated || ArtNetInstance == null)
@@ -1007,7 +1050,7 @@ public abstract class AbstractInstance : IInstance
                 if (tuples.Any(t => t.Item2 == destination && t.Item1 == port.IpAddress))
                     continue;
                 tuples.Add(new Tuple<IPv4Address, PortAddress>(port.IpAddress, destination));
-                ArtRDM artRDM = new ArtRDM(destination, rdmMessage);
+                ArtRDM artRDM = new ArtRDM(destination, rdmMessage, includeStartCode: rdmStartCodeFormats.IncludeStartCode(port.IpAddress, isRequest: true));
                 tasks.Add(Task.Run(async () =>
                 {
                     await handleGatewayQueue(artRDM, port.IpAddress);
@@ -1020,7 +1063,8 @@ public abstract class AbstractInstance : IInstance
     }
     private async Task sendArtRDM(RDMMessage rdmMessage, PortAddress portAddress, IPv4Address ip)
     {
-        ArtRDM artRDM = new ArtRDM(portAddress, rdmMessage);
+        bool startCode = rdmStartCodeFormats.IncludeStartCode(ip, isRequest: !rdmMessage.Command.HasFlag(ERDM_Command.RESPONSE));
+        ArtRDM artRDM = new ArtRDM(portAddress, rdmMessage, includeStartCode: startCode);
         await handleGatewayQueue(artRDM, ip);
         await TrySendPacket(artRDM, ip);
     }
@@ -1774,6 +1818,8 @@ public abstract class AbstractInstance : IInstance
         // can not be processed (the duplicate detection below needs its transaction).
         if (artRDM?.RDMMessage is null)
             return;
+        // the format the sender takes: our answers and requests to it go in the same
+        rdmStartCodeFormats.Received(source, artRDM.IncludesStartCode);
         ControllerRDMUID_Bag bag = null;
         try
         {
@@ -2096,8 +2142,12 @@ public abstract class AbstractInstance : IInstance
             return;
         //if (EstCodes != EStCodes.StController)// As Spec. only Controler are allowed to send ArtPoll
         //    return;
+        bool polled = false;
         if (SendArtPollBroadcast)
+        {
             await sendArtPoll();
+            polled = true;
+        }
         else if (SendArtPollTargeted)
         {
             var ports = portConfigs.Where(p => p.Type.HasFlag(EPortType.InputToArtNet)).OrderBy(p => p.PortAddress).ToList();
@@ -2122,11 +2172,14 @@ public abstract class AbstractInstance : IInstance
                 if (bottom.HasValue && top.HasValue)
                 {
                     await sendArtPoll(top.Value, bottom.Value);
+                    polled = true;
                     bottom = null;
                     top = null;
                 }
             }
         }
+        if (polled) // the short ArtPoll goes along with the one of Art-Net 4 only
+            await sendArtNet3Polls();
     }
 
     /// <summary>Time between sending ArtPoll and checking RemoteClients/ports for timeouts. Settable for tests only.</summary>
