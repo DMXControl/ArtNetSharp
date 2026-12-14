@@ -241,6 +241,9 @@ public sealed class RemoteClientPort : INotifyPropertyChanged
 
         foreach (UID rdmuid in rdmuids)
         {
+            // no device: an empty UID (e.g. a ToD padded with zeros) or a broadcast UID
+            if (!rdmuid.IsValidDeviceUID)
+                continue;
             if (knownResponderRDMUIDs.TryGetValue(rdmuid, out RDMUID_ReceivedBag bag))
                 bag.Seen(portAddress, bindIndex);
             else

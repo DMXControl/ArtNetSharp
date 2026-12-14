@@ -120,6 +120,9 @@ public class PortConfig
 
         foreach (UID rdmuid in rdmuids)
         {
+            // no device: an empty UID (e.g. a ToD padded with zeros) or a broadcast UID
+            if (!rdmuid.IsValidDeviceUID)
+                continue;
             if (discoveredRDMUIDs.TryGetValue(rdmuid, out RDMUID_ReceivedBag bag))
                 bag.Seen(portAddress, bindIndex);
             else

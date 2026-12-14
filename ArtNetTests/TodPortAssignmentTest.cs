@@ -66,6 +66,20 @@ public class TodPortAssignmentTest
     }
 
     [Test]
+    public async Task EmptyAndBroadcastUidsAreNoDevices()
+    {
+        // a ToD padded with zeros or a broadcast UID: no device to add
+        receiveTod(output1, 1, 1, [responders[0], UID.Empty, UID.Broadcast, new UID(0x4C4C, 0xFFFFFFFF)]);
+        Assert.That(await within(() => ports.Any(p => p.KnownResponderRDMUIDs.Count != 0)), Is.True);
+        await Task.Delay(100);
+        Assert.Multiple(() =>
+        {
+            Assert.That(ports.SelectMany(p => p.KnownResponderRDMUIDs).Select(b => b.Uid), Is.EquivalentTo(new[] { responders[0] }));
+            Assert.That(controller.KnownRDMUIDs.Select(b => b.Uid), Has.None.Matches<UID>(u => !u.IsValidDeviceUID));
+        });
+    }
+
+    [Test]
     public async Task TodLandsOnlyOnItsOutput()
     {
         receiveTod(output1, 1, 1, responders);
