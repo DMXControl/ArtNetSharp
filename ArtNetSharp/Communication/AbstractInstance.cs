@@ -1021,6 +1021,25 @@ public abstract class AbstractInstance : IInstance
         }
         while (offset < uids.Count);
     }
+    private readonly ConcurrentDictionary<UID, UID> proxiedVia = new ConcurrentDictionary<UID, UID>();
+
+    /// <summary>
+    /// The devices a proxy tells behind it (PROXIED_DEVICES). They answer no discovery and are in no ToD: an ArtRdm to one of them goes
+    /// to the ports that know its proxy. An empty list forgets the devices of the proxy.
+    /// </summary>
+    public void SetProxiedDevices(UID proxy, IEnumerable<UID> proxied)
+    {
+        var now = new HashSet<UID>(proxied ?? Enumerable.Empty<UID>());
+        now.Remove(proxy);
+        foreach (var entry in proxiedVia.Where(e => e.Value == proxy && !now.Contains(e.Key)).ToList())
+            proxiedVia.TryRemove(entry.Key, out _);
+        foreach (var uid in now)
+            proxiedVia[uid] = proxy;
+    }
+
+    /// <summary>The proxy a device was told behind (<see cref="SetProxiedDevices"/>), <c>null</c> for none.</summary>
+    public UID? ProxyOf(UID uid) => proxiedVia.TryGetValue(uid, out var proxy) ? proxy : null;
+
     public async Task SendArtRDM(RDMMessage rdmMessage)
     {
         if (IsDisposed || IsDisposing || IsDeactivated)
@@ -1034,12 +1053,16 @@ public abstract class AbstractInstance : IInstance
 
         if (!rdmMessage.Command.HasFlag(ERDM_Command.RESPONSE)) // Response
         {
-            var ports = RemoteClientsPorts.Where(port => port.KnownResponderRDMUIDs.Count != 0).Where(port => port.OutputPortAddress.HasValue && port.KnownResponderRDMUIDs.Any(bag => bag.Uid == rdmMessage.DestUID)).ToList();
+            // a proxied device is in no ToD: the request goes to the ports that know its proxy
+            UID routeUid = rdmMessage.DestUID;
+            if (!RemoteClientsPorts.Any(port => port.KnownResponderRDMUIDs.Any(bag => bag.Uid == routeUid)) && proxiedVia.TryGetValue(routeUid, out var proxy))
+                routeUid = proxy;
+            var ports = RemoteClientsPorts.Where(port => port.KnownResponderRDMUIDs.Count != 0).Where(port => port.OutputPortAddress.HasValue && port.KnownResponderRDMUIDs.Any(bag => bag.Uid == routeUid)).ToList();
             List<Task> tasks = new List<Task>();
             List<Tuple<IPv4Address, PortAddress>> tuples = new List<Tuple<IPv4Address, PortAddress>>();
             foreach (var port in ports)
             {
-                RDMUID_ReceivedBag bag = port.KnownResponderRDMUIDs.FirstOrDefault(b => b.Uid == rdmMessage.DestUID);
+                RDMUID_ReceivedBag bag = port.KnownResponderRDMUIDs.FirstOrDefault(b => b.Uid == routeUid);
                 PortAddress pa = default;
                 if (!rdmMessage.Command.HasFlag(ERDM_Command.RESPONSE) && port.OutputPortAddress.HasValue)
                     pa = port.OutputPortAddress.Value;

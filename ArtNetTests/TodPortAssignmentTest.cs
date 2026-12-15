@@ -176,4 +176,40 @@ public class TodPortAssignmentTest
         Assert.That(ArtNetSharp.Tools.TryDeserializePacket(artRdms[0], out var packet), Is.True);
         Assert.That(((ArtRDM)packet).PortAddress, Is.EqualTo(output1));
     }
+
+    [Test]
+    public async Task AnArtRdmToAProxiedDeviceGoesToThePortOfItsProxy()
+    {
+        // a CRMX transmitter as proxy: its receiver answers no discovery and is in no ToD
+        var proxied = new UID(0x4C55, 0x00012345);
+        receiveTod(output1, 1, 1, responders);
+        Assert.That(await respondersKnown(), Is.True);
+        await Task.Delay(100);
+
+        async Task<List<ArtRDM>> send()
+        {
+            sent.Clear();
+            await controller.SendArtRDM(new RDMMessage
+            {
+                Command = ERDM_Command.GET_COMMAND,
+                Parameter = ERDM_Parameter.DEVICE_INFO,
+                DestUID = proxied,
+                TransactionCounter = 7,
+            });
+            await Task.Delay(200);
+            return sent.Select(d => ArtNetSharp.Tools.TryDeserializePacket(d, out var p) ? p as ArtRDM : null).OfType<ArtRDM>().ToList();
+        }
+
+        Assert.That(await send(), Is.Empty, "unknown: no port to send it to");
+        controller.SetProxiedDevices(responders[1], [proxied]);
+        Assert.That(controller.ProxyOf(proxied), Is.EqualTo(responders[1]));
+        var artRdms = await send();
+        Assert.That(artRdms, Has.Count.EqualTo(1));
+        Assert.That(artRdms[0].PortAddress, Is.EqualTo(output1));
+        Assert.That(artRdms[0].RDMMessage.DestUID, Is.EqualTo(proxied), "addressed to the proxied device itself");
+
+        controller.SetProxiedDevices(responders[1], []);
+        Assert.That(controller.ProxyOf(proxied), Is.Null);
+        Assert.That(await send(), Is.Empty);
+    }
 }
