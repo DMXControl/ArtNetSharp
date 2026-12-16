@@ -2,13 +2,15 @@
 using ArtNetSharp.Communication;
 using org.dmxc.wkdt.Light.RDM;
 using RDMSharp;
+using RDMSharp.RDM.Device.Module;
+using RDMSharp.PayloadObject;
 
 namespace ControlerRDMExample;
 
 public abstract class AbstractRDMDeviceGeneratedMock : AbstractGeneratedRDMDevice
 {
     internal static NodeInstance Node = ArtNet.Instance.Instances.OfType<NodeInstance>().First();
-    public AbstractRDMDeviceGeneratedMock(UID uid, ERDM_Parameter[]? parameters = null, string? manufacturer = null) : base(uid, parameters, manufacturer)
+    public AbstractRDMDeviceGeneratedMock(UID uid, IReadOnlyCollection<IModule> modules) : base(uid, SubDevice.Root, modules)
     {
         Node.RequestRDMMessageReceived += Node_RequestRDMMessageReceived;
     }
@@ -52,9 +54,6 @@ public class TestRDMDevice : AbstractRDMDeviceGeneratedMock
     public override ushort DeviceModelID => 20;
     public override ERDM_ProductCategoryCoarse ProductCategoryCoarse => ERDM_ProductCategoryCoarse.CONTROL;
     public override ERDM_ProductCategoryFine ProductCategoryFine => ERDM_ProductCategoryFine.DATA_CONVERSION;
-    public override uint SoftwareVersionID => 0x1234;
-    public override string DeviceModelDescription => "Test Model Description";
-    public override bool SupportDMXAddress => true;
 
     private static readonly GeneratedPersonality[] PERSONALITYS = [
         new GeneratedPersonality(1, "5CH RGB",
@@ -94,39 +93,48 @@ public class TestRDMDevice : AbstractRDMDeviceGeneratedMock
             new MockSensorVolt5(4, 498)
         };
     }
-    public override GeneratedPersonality[] Personalities => PERSONALITYS;
-
     public override bool SupportQueued => true;
 
-    public override bool SupportStatus => true;
-    public override bool SupportRealTimeClock => true;
-
-    public TestRDMDevice(UID uid) : base(uid, manufacturer: "Dummy Manufacturer 9FFF")
+    // RDMSharp builds the device from modules: each module handles its parameters (labels, DMX address, personalities, ...).
+    private static IReadOnlyCollection<IModule> getModules()
     {
-        this.DeviceLabel = "Dummy Device 1";
-        this.SoftwareVersionLabel = $"Dummy Software";
-        this.BootSoftwareVersionLabel = $"Dummy Bootloader Software";
-        AddSensors(getSensors());
+        return new IModule[]
+        {
+            new DeviceLabelModule("Dummy Device 1"),
+            new ManufacturerLabelModule("Dummy Manufacturer 9FFF"),
+            new DeviceModelDescriptionModule("Test Model Description"),
+            new SoftwareVersionModule(0x1234, "Dummy Software"),
+            new BootSoftwareVersionModule(0x0123, "Dummy Bootloader Software"),
+            new DMX_StartAddressModule(1),
+            new DMX_PersonalityModule(1, PERSONALITYS),
+            new SlotsModule(),
+            new SensorsModule(getSensors()),
+            new StatusMessagesModule(),
+            new RealTimeClockModule(),
+        };
+    }
+
+    public TestRDMDevice(UID uid) : base(uid, getModules())
+    {
         Task.Run(async () =>
         {
             Random random = new Random();
             RDMStatusMessage rDMStatusMessage = new RDMStatusMessage(0, ERDM_Status.ADVISORY, ERDM_StatusMessage.WATTS, 500);
-            this.AddStatusMessage(rDMStatusMessage);
+            statusMessageModule.AddStatusMessage(rDMStatusMessage);
             while (true)
             {
                 await Task.Delay(1000);
-                this.RemoveStatusMessage(rDMStatusMessage);
+                statusMessageModule.RemoveStatusMessage(rDMStatusMessage);
                 rDMStatusMessage = new RDMStatusMessage(0, ERDM_Status.ADVISORY, ERDM_StatusMessage.WATTS, (short)random.Next(500, 600));
-                this.AddStatusMessage(rDMStatusMessage);
+                statusMessageModule.AddStatusMessage(rDMStatusMessage);
             }
         });
     }
 
     private class MockSensorTemp : Sensor
     {
-        public MockSensorTemp(in byte sensorId, byte number, short initValue) : base(sensorId, ERDM_SensorType.TEMPERATURE, ERDM_SensorUnit.CENTIGRADE, ERDM_UnitPrefix.CENTI, $"Mock Temp. {number}", -2000, 10000, 2000, 5000, true, true)
+        public MockSensorTemp(in byte sensorId, byte number, short initValue) : base(sensorId, initValue, ERDM_SensorType.TEMPERATURE, ERDM_SensorUnit.CENTIGRADE, ERDM_UnitPrefix.CENTI, $"Mock Temp. {number}", -2000, 10000, 2000, 5000, true, true)
         {
-            UpdateValue(initValue);
             Task.Run(async () =>
             {
                 Random random = new Random();
@@ -140,9 +148,8 @@ public class TestRDMDevice : AbstractRDMDeviceGeneratedMock
     }
     private class MockSensorVolt3_3 : Sensor
     {
-        public MockSensorVolt3_3(in byte sensorId, short initValue) : base(sensorId, ERDM_SensorType.VOLTAGE, ERDM_SensorUnit.VOLTS_DC, ERDM_UnitPrefix.CENTI, $"Mock 3.3V Rail", -200, 500, 330, 360, true, true)
+        public MockSensorVolt3_3(in byte sensorId, short initValue) : base(sensorId, initValue, ERDM_SensorType.VOLTAGE, ERDM_SensorUnit.VOLTS_DC, ERDM_UnitPrefix.CENTI, $"Mock 3.3V Rail", -200, 500, 330, 360, true, true)
         {
-            UpdateValue(initValue);
             Task.Run(async () =>
             {
                 Random random = new Random();
@@ -156,9 +163,8 @@ public class TestRDMDevice : AbstractRDMDeviceGeneratedMock
     }
     private class MockSensorVolt5 : Sensor
     {
-        public MockSensorVolt5(in byte sensorId, short initValue) : base(sensorId, ERDM_SensorType.VOLTAGE, ERDM_SensorUnit.VOLTS_DC, ERDM_UnitPrefix.CENTI, $"Mock 5V Rail ", -200, 1000, 470, 530, true, true)
+        public MockSensorVolt5(in byte sensorId, short initValue) : base(sensorId, initValue, ERDM_SensorType.VOLTAGE, ERDM_SensorUnit.VOLTS_DC, ERDM_UnitPrefix.CENTI, $"Mock 5V Rail ", -200, 1000, 470, 530, true, true)
         {
-            UpdateValue(initValue);
             Task.Run(async () =>
             {
                 Random random = new Random();

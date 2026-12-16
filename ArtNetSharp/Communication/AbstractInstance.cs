@@ -73,6 +73,8 @@ public abstract class AbstractInstance : IInstance
     protected virtual string UrlPersonalityGDTF { get; }
 
     private readonly ConcurrentDictionary<UID, ControllerRDMUID_Bag> knownControllerRDMUIDs = new ConcurrentDictionary<UID, ControllerRDMUID_Bag>();
+    /// <summary>The source UIDs of the requests this instance sent: a node can send a request back (its device does not answer), that does not make us another controller.</summary>
+    private readonly ConcurrentDictionary<UID, byte> ownRdmSources = new ConcurrentDictionary<UID, byte>();
     public virtual UID UID { get; } = UID.Empty;
 
     /// <summary>
@@ -1047,6 +1049,8 @@ public abstract class AbstractInstance : IInstance
 
         if (!rdmMessage.Command.HasFlag(ERDM_Command.RESPONSE) && rdmMessage.SourceUID == UID.Empty)
             rdmMessage.SourceUID = UID;
+        if (!rdmMessage.Command.HasFlag(ERDM_Command.RESPONSE))
+            ownRdmSources.TryAdd(rdmMessage.SourceUID, 0);
 
         //if (knownRDMUIDs.TryGetValue(rdmMessage.DestUID, out RDMUID_ReceivedBag uidBag))
         //    rdmMessage.TransactionCounter = uidBag.NewTransactionNumber();
@@ -1862,7 +1866,7 @@ public abstract class AbstractInstance : IInstance
             }
             // A response addressed to another controller is not for us. Our own UID can be in this list too
             // (whenever we saw our own request, e.g. controller and node in one process) - then it IS for us.
-            else if (artRDM.Destination != UID && knownControllerRDMUIDs.TryGetValue(artRDM.Destination, out bag))
+            else if (artRDM.Destination != UID && !ownRdmSources.ContainsKey(artRDM.Destination) && knownControllerRDMUIDs.TryGetValue(artRDM.Destination, out bag))
                 return;
 
             // A request comes from a controller's port that inputs onto Art-Net (InputPortAddress),
