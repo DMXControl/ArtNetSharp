@@ -259,6 +259,22 @@ public sealed class RemoteClientPort : INotifyPropertyChanged
         }
         KnownResponderRDMUIDs = knownResponderRDMUIDs.Values.ToList().AsReadOnly();
     }
+    /// <summary>
+    /// A ToD that is complete in one packet was received: the responders on this Port-Address that are not in it are gone (e.g. a
+    /// wireless receiver that went over to the transmitter of another node), so no request goes here for them any more.
+    /// </summary>
+    internal void RemoveResponderRdmUIDsNotIn(PortAddress portAddress, IReadOnlyCollection<UID> rdmuids)
+    {
+        bool removed = false;
+        foreach (var entry in knownResponderRDMUIDs.Where(kv => kv.Value.PortAddress == portAddress && !rdmuids.Contains(kv.Key)).ToList())
+            if (knownResponderRDMUIDs.TryRemove(entry.Key, out var bag))
+            {
+                removed = true;
+                RdmUidRemoved?.Invoke(bag); // keep the RemoteClient's aggregated list in sync
+            }
+        if (removed)
+            KnownResponderRDMUIDs = knownResponderRDMUIDs.Values.ToList().AsReadOnly();
+    }
     /// <summary>An empty ToD (TodFull with UidTotal 0) was received: no responders left on this Port-Address.</summary>
     internal void ClearResponderRdmUIDs(PortAddress portAddress)
     {

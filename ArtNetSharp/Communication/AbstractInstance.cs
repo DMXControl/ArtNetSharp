@@ -1062,6 +1062,11 @@ public abstract class AbstractInstance : IInstance
             if (!RemoteClientsPorts.Any(port => port.KnownResponderRDMUIDs.Any(bag => bag.Uid == routeUid)) && proxiedVia.TryGetValue(routeUid, out var proxy))
                 routeUid = proxy;
             var ports = RemoteClientsPorts.Where(port => port.KnownResponderRDMUIDs.Count != 0).Where(port => port.OutputPortAddress.HasValue && port.KnownResponderRDMUIDs.Any(bag => bag.Uid == routeUid)).ToList();
+            // a device that moved to another node (e.g. a wireless receiver that roamed) is still known on the old one for a while:
+            // only the ports that saw it lately, as long as one did
+            var lately = ports.Where(port => port.KnownResponderRDMUIDs.Any(bag => bag.Uid == routeUid && !bag.Timouted())).ToList();
+            if (lately.Count != 0)
+                ports = lately;
             List<Task> tasks = new List<Task>();
             List<Tuple<IPv4Address, PortAddress>> tuples = new List<Tuple<IPv4Address, PortAddress>>();
             foreach (var port in ports)
@@ -1805,11 +1810,18 @@ public abstract class AbstractInstance : IInstance
                 if (ports.Count == 0)
                     Logger?.LogWarning($"No Port found for ArtTodData Port-Address: {artTodData.PortAddress}, Port: {port}, BindIndex: {bindIndex}, SourceIp: {source}");
 
+                // the whole ToD in one packet: a responder that is not in it left this port
+                bool wholeTod = !emptyTod && artTodData.Command == EArtTodDataCommandResponse.TodFull && artTodData.BlockCount == 0
+                                && artTodData.UidTotalCount == artTodData.Uids.Length;
                 foreach (var _port in ports)
                     if (emptyTod)
                         _port.ClearResponderRdmUIDs(artTodData.PortAddress);
                     else
+                    {
+                        if (wholeTod)
+                            _port.RemoveResponderRdmUIDsNotIn(artTodData.PortAddress, artTodData.Uids);
                         _port.AddResponderRdmUIDs(artTodData.PortAddress, usedBindIndex, artTodData.Uids);
+                    }
             }
         }
         catch (Exception ex) { Logger.LogError(ex); }
