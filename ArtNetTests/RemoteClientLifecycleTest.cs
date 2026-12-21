@@ -19,13 +19,14 @@ public class RemoteClientLifecycleTest
     private static readonly IPv4Address loopIp = new IPv4Address("3.3.3.3");
     private ArtNet artNet;
     private NodeMock node;
-    private TimeSpan originalClientTimeout, originalCheckDelay;
+    private TimeSpan originalClientTimeout, originalCheckDelay, originalPollPeriod;
 
     [SetUp]
     public void SetUp()
     {
         originalClientTimeout = RemoteClient.Timeout;
         originalCheckDelay = AbstractInstance.TimeoutCheckDelay;
+        originalPollPeriod = AbstractInstance.SendPollThreadBag.PollPeriod;
         artNet = new ArtNet();
         artNet.LoopNetwork = new ArtNet.NetworkLoopAdapter(new IPv4Address("255.0.0.0"));
         foreach (var nic in artNet.NetworkClients)
@@ -40,6 +41,7 @@ public class RemoteClientLifecycleTest
         ((IDisposable)artNet)?.Dispose();
         RemoteClient.Timeout = originalClientTimeout;
         AbstractInstance.TimeoutCheckDelay = originalCheckDelay;
+        AbstractInstance.SendPollThreadBag.PollPeriod = originalPollPeriod;
     }
 
     private static async Task<bool> within(Func<bool> condition, int timeoutMs)
@@ -53,8 +55,9 @@ public class RemoteClientLifecycleTest
     [Test, CancelAfter(30_000)]
     public async Task NodeTimesOutAndIsRevivedAsTheSameObject()
     {
-        // Longer than the poll period (2.7 s), so a node that keeps replying never times out.
-        RemoteClient.Timeout = TimeSpan.FromSeconds(3.5);
+        // Polled every 0.5 s instead of 2.7 s; the timeout longer than that, so a node that keeps replying never times out.
+        AbstractInstance.SendPollThreadBag.PollPeriod = TimeSpan.FromMilliseconds(500);
+        RemoteClient.Timeout = TimeSpan.FromSeconds(1.5);
         AbstractInstance.TimeoutCheckDelay = TimeSpan.FromMilliseconds(100);
 
         var controller = new ControllerInstanceMock(artNet, 0x4252) { Name = "Lifecycle Controller" };

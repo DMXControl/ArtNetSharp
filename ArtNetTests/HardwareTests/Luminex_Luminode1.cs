@@ -87,9 +87,10 @@ public class Luminex_Luminode1
                 return false;
             }
             var ping = new Ping();
-            for (int i = 0; i < 5; i++)
+            // a device on the line answers within milliseconds: two tries of 500 ms, not five of a second for each absent device
+            for (int i = 0; i < 2; i++)
             {
-                var reply = await ping.SendPingAsync(testSubject.IP, 1000);
+                var reply = await ping.SendPingAsync(testSubject.IP, 500);
                 if (reply.Status == IPStatus.Success)
                 {
                     Pingable = true;

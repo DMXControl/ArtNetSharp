@@ -406,7 +406,7 @@ public abstract class AbstractInstance : IInstance
 
     internal class SendPollThreadBag
     {
-        private static readonly TimeSpan PollPeriod = TimeSpan.FromSeconds(2.7); // Spec 1.4dd page 13
+        internal static TimeSpan PollPeriod { get; set; } = TimeSpan.FromSeconds(2.7); // Spec 1.4dd page 13, settable for tests only
 
         private readonly Thread sendPollThread;
         public EventHandler SendArtPollEvent;
