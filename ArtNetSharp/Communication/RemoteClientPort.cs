@@ -190,15 +190,19 @@ public sealed class RemoteClientPort : INotifyPropertyChanged
             return;
         if (PortIndex >= artPollReply.Ports)
             return;
+        // a node may name more ports than the reply has fields for (NumPortsLo > 4) or send a reply cut short: a port without its
+        // fields has no state to take
+        if (PortIndex >= (artPollReply.PortTypes?.Length ?? 0))
+            return;
 
         ArtPollReply = artPollReply;
         seen();
 
         PortType = artPollReply.PortTypes[PortIndex];
-        GoodOutput = artPollReply.GoodOutput[PortIndex];
-        GoodInput = artPollReply.GoodInput[PortIndex];
-        var output = artPollReply.OutputUniverses[PortIndex];
-        var input = artPollReply.InputUniverses[PortIndex];
+        GoodOutput = artPollReply.GoodOutput?.ElementAtOrDefault(PortIndex) ?? default;
+        GoodInput = artPollReply.GoodInput?.ElementAtOrDefault(PortIndex) ?? default;
+        var output = artPollReply.OutputUniverses?.ElementAtOrDefault(PortIndex);
+        var input = artPollReply.InputUniverses?.ElementAtOrDefault(PortIndex);
         IsRDMCapable = artPollReply.Status.RDM_Supported && !GoodOutput.RDMisDisabled;
 
         if (PortType.HasFlag(EPortType.OutputFromArtNet))

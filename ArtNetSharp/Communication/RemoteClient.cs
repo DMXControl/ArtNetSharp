@@ -321,7 +321,9 @@ public sealed class RemoteClient : INotifyPropertyChanged
 
         try
         {
-            for (byte portIndex = 0; portIndex < artPollReply.Ports; portIndex++)
+            // only the ports the reply has fields for (at most 4, ArtPollReply NumPortsLo)
+            int portCount = Math.Min(artPollReply.Ports, artPollReply.PortTypes?.Length ?? 0);
+            for (byte portIndex = 0; portIndex < portCount; portIndex++)
             {
                 int physicalPort = (Math.Max(0, artPollReply.BindIndex - 1) * artPollReply.Ports) + portIndex;
                 if (ports.TryGetValue(physicalPort, out RemoteClientPort port))
