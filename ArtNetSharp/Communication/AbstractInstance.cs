@@ -2006,6 +2006,16 @@ public abstract class AbstractInstance : IInstance
     }
 
     /// <summary>
+    /// Stops sending DMX to <paramref name="portAddress"/>, the keep-alive too: the receivers get no more ArtDmx from this instance and
+    /// go back to their other sources (or hold the last frame, as they are set). For a blackout write zeros first and let them go out
+    /// (one frame, about 25 ms). A new <see cref="WriteDMXValues"/> starts sending again.
+    /// </summary>
+    public void StopDMX(PortAddress portAddress) => sendDMXBuffer.TryRemove(portAddress, out _);
+
+    /// <summary>The Port-Addresses this instance sends DMX to (written and not stopped).</summary>
+    public IReadOnlyCollection<PortAddress> SendingDMX => sendDMXBuffer.Keys.ToArray();
+
+    /// <summary>
     /// Received DMX of <paramref name="portAddress"/>, merged with the merge mode configured for that output port
     /// (GoodOutput, changeable by the application or remotely via ArtAddress AcMergeLtp/AcMergeHtp; default HTP).
     /// </summary>

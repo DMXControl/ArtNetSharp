@@ -107,6 +107,31 @@ public class DmxSendTest
     }
 
     [Test, CancelAfter(20_000)]
+    public async Task StopDMXEndsTheSendingOfAUniverse(CancellationToken cancellationToken)
+    {
+        var universe = portAddresses[^1];
+        byte[] data = new byte[512];
+        data[7] = 0x77;
+        controller.WriteDMXValues(universe, data);
+        Assert.That(controller.SendingDMX, Does.Contain(universe));
+        while (node.GetReceivedDMX(universe)?[7] != 0x77)
+            await Task.Delay(20, cancellationToken);
+
+        controller.StopDMX(universe);
+        Assert.That(controller.SendingDMX, Does.Not.Contain(universe));
+        // nothing more goes out: a value written on the node's side stays the last one received
+        data[7] = 0x11;
+        await Task.Delay(300, cancellationToken);
+        Assert.That(node.GetReceivedDMX(universe)?[7], Is.EqualTo(0x77), "no frame after the stop");
+
+        // a new write sends again
+        controller.WriteDMXValues(universe, data);
+        while (node.GetReceivedDMX(universe)?[7] != 0x11)
+            await Task.Delay(20, cancellationToken);
+        Assert.That(controller.SendingDMX, Does.Contain(universe));
+    }
+
+    [Test, CancelAfter(20_000)]
     public async Task FirstWriteHonoursDestinationIndexAndCount(CancellationToken cancellationToken)
     {
         // Very first write to this universe: 10 values to channels 101..110 (index 100).
