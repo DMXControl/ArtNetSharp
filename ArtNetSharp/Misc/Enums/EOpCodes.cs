@@ -61,7 +61,8 @@ namespace ArtNetSharp
         /// </summary>
         OpInput = 0x7000,
         /// <summary>
-        /// This is an ArtTodRequest packet. It is used to request        /// a Table of Devices (ToD) for RDM discovery.
+        /// This is an ArtTodRequest packet. It is used to request
+        /// a Table of Devices (ToD) for RDM discovery.
         /// </summary>
         OpTodRequest = 0x8000,
         /// <summary>
@@ -70,7 +71,8 @@ namespace ArtNetSharp
         /// </summary>
         OpTodData = 0x8100,
         /// <summary>
-        /// This is an ArtTodControl packet. It is used to send        /// RDM discovery control messages.
+        /// This is an ArtTodControl packet. It is used to send
+        /// RDM discovery control messages.
         /// </summary>
         OpTodControl = 0x8200,
         /// <summary>
