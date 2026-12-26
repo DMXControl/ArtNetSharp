@@ -1,0 +1,13 @@
+# Coverage is shown, but never fails a pull request
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+ignore:
+  - "ArtNetTests/**"
+  - "Examples/**"

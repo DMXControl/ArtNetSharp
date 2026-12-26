@@ -1,5 +1,7 @@
 # ArtNetSharp
 
+[![Coverage](https://codecov.io/gh/DMXControl/ArtNetSharp/branch/main/graph/badge.svg)](https://codecov.io/gh/DMXControl/ArtNetSharp)
+
 ArtNetSharp is a modern, cross-platform C# library for the Art-Net 4 protocol.
 It sends and receives DMX512 and RDM over Ethernet and lets you build Art-Net **controllers**, **nodes** and **configuration tools**,
 for lighting control, stage automation and interactive installations.
