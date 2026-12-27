@@ -1,6 +1,8 @@
 # ArtNetSharp
 
-[![Coverage](https://raw.githubusercontent.com/DMXControl/ArtNetSharp/badges/coverage.svg)](https://github.com/DMXControl/ArtNetSharp/actions/workflows/main.yml?query=branch%3Amain)
+[![Build](https://github.com/DMXControl/ArtNetSharp/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/DMXControl/ArtNetSharp/actions/workflows/main.yml?query=branch%3Amain)
+[![Tests](https://raw.githubusercontent.com/DMXControl/ArtNetSharp/badges/tests.svg)](https://github.com/DMXControl/ArtNetSharp/actions/workflows/main.yml?query=branch%3Amain)
+[![Coverage](https://raw.githubusercontent.com/DMXControl/ArtNetSharp/badges/coverage.svg)](https://github.com/DMXControl/ArtNetSharp/blob/badges/coverage.md)
 
 ArtNetSharp is a modern, cross-platform C# library for the Art-Net 4 protocol.
 It sends and receives DMX512 and RDM over Ethernet and lets you build Art-Net **controllers**, **nodes** and **configuration tools**,

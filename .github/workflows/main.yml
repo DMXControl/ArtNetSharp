@@ -41,8 +41,8 @@ jobs:
         retention-days: 2
       continue-on-error: true
 
-  coverage-badge:
-    # Keeps the badge of the README in the branch "badges", which only ever holds this one commit
+  badges:
+    # Keeps the badges of the README and the coverage page in the branch "badges", which only ever holds this one commit
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: build
     runs-on: ubuntu-latest
@@ -53,15 +53,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: ubuntu-latest 10.0
-          path: coverage-report
-      - name: Draw the badge
-        run: python3 .github/coverage_badge.py coverage-report coverage.svg ArtNetSharp | tee -a "$GITHUB_STEP_SUMMARY"
+          path: results
+      - name: Draw the badges
+        run: python3 .github/ci_report.py results report ArtNetSharp | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
-      - name: Publish the badge
+      - name: Publish the badges
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch --orphan badges
-          git add -f coverage.svg
-          git commit -m "Coverage of $GITHUB_SHA"
+          mv report/* .
+          git add -f tests.svg coverage.svg coverage.md
+          git commit -m "Results of $GITHUB_SHA"
           git push --force origin badges
