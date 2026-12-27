@@ -14,6 +14,14 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         dotnet-version: ['8.0', '9.0', '10.0', '11.0']
+        # macOS runners are scarce, the older versions are covered by the other systems
+        exclude:
+        - os: macos-latest
+          dotnet-version: '8.0'
+        - os: macos-latest
+          dotnet-version: '9.0'
+        - os: macos-latest
+          dotnet-version: '10.0'
       fail-fast: false
     runs-on: ${{ matrix.os }}
 
