@@ -142,4 +142,15 @@ public class EventResilienceTest
         await waitFor(() => Volatile.Read(ref handled) == 1);
         Assert.That(Volatile.Read(ref handled), Is.EqualTo(1));
     }
+
+    [TestCase("() => ArtDMXReceived?.InvokeFailSafe(this, args)", "ArtDMXReceived")]
+    [TestCase("() =>\r\n        {\r\n            dmxReceivedPending.TryRemove(portAddress, out _);\r\n            DMXReceived?.InvokeFailSafe(this, portAddress);\r\n        }", "DMXReceived")]
+    [TestCase("() => PropertyChanged ?. InvokeFailSafe(this, args)", "PropertyChanged")]
+    [TestCase("", "unknown event")]
+    [TestCase(null, "unknown event")]
+    [TestCase("raise", "raise")]
+    public void TheWarningAboutASlowHandlerNamesTheEvent(string? what, string expected)
+    {
+        Assert.That(EventDispatcher.describe(what!), Is.EqualTo(expected));
+    }
 }

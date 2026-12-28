@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
 using System;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 
@@ -22,7 +24,7 @@ internal sealed class EventDispatcher : IDisposable
     /// <summary>A handler taking longer than this is reported as a warning, as it delays all following events.</summary>
     internal static TimeSpan SlowHandlerThreshold { get; set; } = TimeSpan.FromSeconds(1);
 
-    private readonly Channel<Action> channel = Channel.CreateUnbounded<Action>(new UnboundedChannelOptions
+    private readonly Channel<(Action Raise, string What)> channel = Channel.CreateUnbounded<(Action Raise, string What)>(new UnboundedChannelOptions
     {
         SingleReader = true,
         SingleWriter = false,
@@ -36,11 +38,11 @@ internal sealed class EventDispatcher : IDisposable
     /// Raises an event via <paramref name="dispatcher"/> if the object belongs to an instance; objects created
     /// standalone (e.g. a RemoteClient built directly by an application) raise synchronously, but still fail-safe.
     /// </summary>
-    internal static void Raise(EventDispatcher dispatcher, Action raise)
+    internal static void Raise(EventDispatcher dispatcher, Action raise, [CallerArgumentExpression(nameof(raise))] string what = null)
     {
         if (dispatcher != null)
         {
-            dispatcher.Post(raise);
+            dispatcher.Post(raise, what);
             return;
         }
         try { raise(); }
@@ -54,25 +56,25 @@ internal sealed class EventDispatcher : IDisposable
         _ = Task.Run(processQueue);
     }
 
-    /// <summary>Queues <paramref name="raise"/>; returns immediately.</summary>
-    public void Post(Action raise)
+    /// <summary>Queues <paramref name="raise"/>; returns immediately. <paramref name="what"/> names the event in the warning about a slow handler (the code of the caller by default).</summary>
+    public void Post(Action raise, [CallerArgumentExpression(nameof(raise))] string what = null)
     {
         if (raise != null)
-            channel.Writer.TryWrite(raise); // false only after Dispose: events of a disposed instance are dropped
+            channel.Writer.TryWrite((raise, what)); // false only after Dispose: events of a disposed instance are dropped
     }
 
     /// <summary>
     /// Queues <paramref name="raise"/> and completes with its result once it ran on the event queue
     /// (for events whose handlers return data, e.g. an RDM response). The caller awaits without blocking a thread.
     /// </summary>
-    public Task<T> InvokeAsync<T>(Func<T> raise)
+    public Task<T> InvokeAsync<T>(Func<T> raise, [CallerArgumentExpression(nameof(raise))] string what = null)
     {
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!channel.Writer.TryWrite(() =>
+        if (!channel.Writer.TryWrite((() =>
         {
             try { tcs.TrySetResult(raise()); }
             catch (Exception e) { tcs.TrySetException(e); }
-        }))
+        }, what)))
             tcs.TrySetCanceled();
         return tcs.Task;
     }
@@ -84,26 +86,38 @@ internal sealed class EventDispatcher : IDisposable
         try
         {
             while (await reader.WaitToReadAsync().ConfigureAwait(false))
-                while (reader.TryRead(out Action raise))
+                while (reader.TryRead(out var item))
                 {
                     stopwatch.Restart();
                     try
                     {
-                        raise();
+                        item.Raise();
                     }
                     catch (Exception e)
                     {
-                        logger?.LogError(e, $"Event handler of {name} threw an exception");
+                        logger?.LogError(e, $"Event handler of {name} ({describe(item.What)}) threw an exception");
                     }
                     stopwatch.Stop();
                     if (stopwatch.Elapsed >= SlowHandlerThreshold)
-                        logger?.LogWarning($"Event handler of {name} took {stopwatch.Elapsed.TotalMilliseconds:0}ms; following events of this instance were delayed. Avoid blocking work in ArtNetSharp event handlers.");
+                        logger?.LogWarning($"Event handler of {name} ({describe(item.What)}) took {stopwatch.Elapsed.TotalMilliseconds:0}ms; following events of this instance were delayed. Avoid blocking work in ArtNetSharp event handlers.");
                 }
         }
         catch (Exception e)
         {
             logger?.LogError(e, $"Event queue of {name} stopped");
         }
+    }
+
+    /// <summary>The event of the posted code: "() => ArtDMXReceived?.InvokeFailSafe(this, args)" gives "ArtDMXReceived".</summary>
+    internal static string describe(string what)
+    {
+        if (string.IsNullOrWhiteSpace(what))
+            return "unknown event";
+        var match = Regex.Match(what, @"(\w+)\s*\?\s*\.\s*Invoke");
+        if (match.Success)
+            return match.Groups[1].Value;
+        var text = Regex.Replace(what, @"\s+", " ").Trim();
+        return text.Length <= 80 ? text : text.Substring(0, 80) + "…";
     }
 
     public void Dispose() => channel.Writer.TryComplete();
