@@ -1779,6 +1779,7 @@ public abstract class AbstractInstance : IInstance
     {
         if (IsDisposing || IsDisposed || IsDeactivated)
             return;
+        todAnswered(source);
 
         // Spec: TodNak = ToD not available / discovery incomplete -> keep what is known.
         if (artTodData.Command == EArtTodDataCommandResponse.TodNak)
@@ -2104,8 +2105,11 @@ public abstract class AbstractInstance : IInstance
         {
             // ArtTodRequest names up to 32 Addresses of one Net: one request per IP (or broadcast) and Net, not one per Port-Address
             // (a node with 13 ports got 13 requests every round of the discovery)
+            var now = DateTime.UtcNow;
             foreach (var group in targets.GroupBy(t => (t.Ip, Net: t.PortAddress.Net)))
             {
+                if (!broadcast && !mayRequestTod(group.Key.Ip, now))
+                    continue;
                 var addresses = group.Select(t => t.PortAddress.Address).Distinct().ToArray();
                 for (int i = 0; i < addresses.Length; i += MaxTodRequestAddresses)
                 {
@@ -2121,6 +2125,30 @@ public abstract class AbstractInstance : IInstance
     }
     /// <summary>The Addresses an ArtTodRequest can name (Art-Net 4: Address[32]).</summary>
     private const int MaxTodRequestAddresses = 32;
+
+    /// <summary>
+    /// A node that sent no ArtTodData to this many ArtTodRequests in a row is asked only every <see cref="TodRequestBackOff"/>
+    /// (a node that reports RDM but never answers, e.g. a wireless transmitter, was asked every round of the discovery).
+    /// </summary>
+    public int TodRequestsBeforeBackOff { get; set; } = 3;
+    /// <summary>How often a node that does not answer ArtTodRequest is asked (see <see cref="TodRequestsBeforeBackOff"/>).</summary>
+    public TimeSpan TodRequestBackOff { get; set; } = TimeSpan.FromMinutes(1);
+
+    private readonly ConcurrentDictionary<IPv4Address, (int Unanswered, DateTime Next)> unansweredTodRequests = new();
+
+    /// <summary>The node may be asked for its ToD now; counts the request as unanswered until its ArtTodData comes.</summary>
+    internal bool mayRequestTod(IPv4Address ip, DateTime utcNow)
+    {
+        var state = unansweredTodRequests.GetOrAdd(ip, (0, DateTime.MinValue));
+        if (state.Unanswered >= TodRequestsBeforeBackOff && utcNow < state.Next)
+            return false;
+        int unanswered = state.Unanswered + 1;
+        unansweredTodRequests[ip] = (unanswered, unanswered >= TodRequestsBeforeBackOff ? utcNow + TodRequestBackOff : DateTime.MinValue);
+        return true;
+    }
+
+    /// <summary>The node answered a ToD request (any ArtTodData of it): it is asked in every round again.</summary>
+    internal void todAnswered(IPv4Address ip) => unansweredTodRequests.TryRemove(ip, out _);
 
     protected virtual async Task PerformRDMDiscoverOnOutput(PortConfig portConfig) => await Task.Delay(500);
 

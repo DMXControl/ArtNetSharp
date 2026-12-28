@@ -119,4 +119,27 @@ public class RdmDiscoveryTodRequestBundleTest
         Assert.That(requests.Single(r => (byte)r.Net == 0).Addresses, Has.Length.EqualTo(2));
         Assert.That(requests.Single(r => (byte)r.Net == 3).Addresses, Has.Length.EqualTo(1));
     }
+
+    /// <summary>
+    /// A node that reports RDM but never answers ArtTodRequest (a CRMX Nova FX, seen in a capture: asked every 5 s for minutes) is asked
+    /// three times in a row, then once a minute; its first ArtTodData brings it back into every round.
+    /// </summary>
+    [Test]
+    public async Task ANodeThatNeverAnswersIsAskedLessOften()
+    {
+        announce(nodeA, new PortAddress(0, 0, 1), 1);
+        Assert.That(await within(() => rdmPorts(nodeA) == 1), Is.True, "precondition: the node is known");
+
+        var rounds = new List<int>();
+        for (int i = 0; i < 5; i++)
+            rounds.Add((await discover()).Count);
+        Assert.That(rounds, Is.EqualTo(new[] { 1, 1, 1, 0, 0 }), "three requests without an answer, then none until the minute is over");
+
+        var start = DateTime.UtcNow;
+        Assert.That(controller.mayRequestTod(nodeA, start + controller.TodRequestBackOff), Is.True, "after the minute it is asked again");
+        Assert.That(controller.mayRequestTod(nodeA, start + controller.TodRequestBackOff + TimeSpan.FromSeconds(5)), Is.False, "and then waits a minute again");
+
+        controller.todAnswered(nodeA);
+        Assert.That((await discover()).Count, Is.EqualTo(1), "an ArtTodData of the node: it is asked in every round again");
+    }
 }
