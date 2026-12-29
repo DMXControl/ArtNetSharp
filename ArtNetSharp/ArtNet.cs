@@ -592,8 +592,8 @@ public class ArtNet : IDisposable
                 var gw = properties.GatewayAddresses.FirstOrDefault(g => g.Address.AddressFamily == AddressFamily.InterNetwork);
                 if (gw != null)
                     gateway = gw.Address;
-                try { dhcp = properties.GetIPv4Properties()?.IsDhcpEnabled ?? false; }
-                catch (PlatformNotSupportedException) { } // not available on every platform
+                if (OperatingSystem.IsWindows()) // not available on the other platforms
+                    dhcp = properties.GetIPv4Properties()?.IsDhcpEnabled ?? false;
                 break;
             }
         }
