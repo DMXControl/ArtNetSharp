@@ -153,7 +153,7 @@ await node.SendDiagnostics("Port 1 output short circuit", EPriorityCode.DpHigh, 
 
 | Packet | Status |
 |---|---|
-| ArtPoll / ArtPollReply | ✅ incl. targeted mode, reply on change, bind index |
+| ArtPoll / ArtPollReply | ✅ incl. targeted mode (or all Port-Addresses: `PollAllPortAddresses`), reply on change, bind index |
 | ArtDmx | ✅ send (unicast to subscribers) and receive (merge per spec) |
 | ArtSync | ✅ |
 | ArtAddress | ✅ names, Port-Address incl. reset, merge LTP/HTP, cancel merge, LED; other commands reported via event |

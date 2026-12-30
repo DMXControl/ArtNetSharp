@@ -63,6 +63,11 @@ public abstract class AbstractInstance : IInstance
 
     protected virtual bool SendArtPollBroadcast { get; } = false;
     protected virtual bool SendArtPollTargeted { get; } = false;
+    /// <summary>
+    /// Polls all Port-Addresses instead of only those of the own input ports: finds every node, also without any port configured
+    /// (e.g. to add the ports for what was found). Default <c>false</c>.
+    /// </summary>
+    public bool PollAllPortAddresses { get; set; }
     protected virtual bool SendArtData { get; } = false;
     protected virtual bool SupportRDM { get; } = false;
 
@@ -1685,8 +1690,8 @@ public abstract class AbstractInstance : IInstance
 
         try
         {
-            List<PortAddress> portAddresses = new List<PortAddress>();
-            var configs = PortConfigs.Where(p => p.Output && artTodRequest.PortAddresses.Contains(p.PortAddress)).ToList();
+            // an output with RDM disabled has no ToD: an empty one could clear the responders a node found there
+            var configs = PortConfigs.Where(p => p.Output && !p.GoodOutput.RDMisDisabled && artTodRequest.PortAddresses.Contains(p.PortAddress)).ToList();
 
             List<Task> tasks = new List<Task>();
             foreach (var p in configs)
@@ -1706,7 +1711,7 @@ public abstract class AbstractInstance : IInstance
 
         try
         {
-            var configs = PortConfigs.Where(p => p.Output && PortAddress.Equals(p.PortAddress, artTodControl.PortAddress)).ToList();
+            var configs = PortConfigs.Where(p => p.Output && !p.GoodOutput.RDMisDisabled && PortAddress.Equals(p.PortAddress, artTodControl.PortAddress)).ToList();
             //if (artTodControl.Command == EArtTodControlCommand.AtcFlush)
             //    continue;// ToDo
 
@@ -2223,7 +2228,7 @@ public abstract class AbstractInstance : IInstance
         //if (EstCodes != EStCodes.StController)// As Spec. only Controler are allowed to send ArtPoll
         //    return;
         bool polled = false;
-        if (SendArtPollBroadcast)
+        if (SendArtPollBroadcast || PollAllPortAddresses)
         {
             await sendArtPoll();
             polled = true;
